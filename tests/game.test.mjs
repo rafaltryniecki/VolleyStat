@@ -1,0 +1,179 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as G from '../web/game.js';
+
+const match = { id: 1, name: 'Test', best_of: 5 };
+const libero = (id) => id === 99;
+
+function live(court = [1, 2, 3, 4, 5, 6], weServe = true) {
+  return G.startSet(G.startMatch(match), court, weServe);
+}
+
+test('rotacja przesuwa zawodników zgodnie z ruchem wskazówek zegara', () => {
+  assert.deepEqual(G.rotate([1, 2, 3, 4, 5, 6]), [2, 3, 4, 5, 6, 1]);
+});
+
+test('punkt na własnej zagrywce nie rotuje', () => {
+  const { state } = G.finishRally(live(), 'us', 'ace');
+  assert.deepEqual(state.court, [1, 2, 3, 4, 5, 6]);
+  assert.equal(state.scoreUs, 1);
+  assert.equal(state.weServe, true);
+});
+
+test('punkt po zagrywce rywala rotuje i oddaje nam zagrywkę', () => {
+  const { state } = G.finishRally(live([1, 2, 3, 4, 5, 6], false), 'us', 'attack');
+  assert.deepEqual(state.court, [2, 3, 4, 5, 6, 1]);
+  assert.equal(state.weServe, true);
+});
+
+test('punkt rywala zabiera nam zagrywkę bez rotacji', () => {
+  const { state } = G.finishRally(live(), 'them', 'error');
+  assert.equal(state.weServe, false);
+  assert.equal(state.scoreThem, 1);
+  assert.deepEqual(state.court, [1, 2, 3, 4, 5, 6]);
+});
+
+test('payload zapisuje stan PRZED wymianą i akcje w kolejności', () => {
+  let s = live();
+  s.actions.push({ player_id: 1, type: 'serve', rating: 2 }, { player_id: 3, type: 'block', result: 'touch' });
+  s.scoreUs = 7;
+  s.scoreThem = 9;
+  s.rallyNo = 17;
+  const { payload } = G.finishRally(s, 'them', 'attack');
+  assert.equal(payload.score_us, 7);
+  assert.equal(payload.score_them, 9);
+  assert.equal(payload.rally_number, 17);
+  assert.equal(payload.pos1, 1);
+  assert.equal(payload.pos6, 6);
+  assert.deepEqual(payload.actions.map((a) => [a.seq, a.type, a.rating, a.result]), [
+    [1, 'serve', 2, null],
+    [2, 'block', null, 'touch'],
+  ]);
+});
+
+test('finishRally nie modyfikuje stanu wejściowego', () => {
+  const s = live();
+  const copy = structuredClone(s);
+  G.finishRally(s, 'us', 'ace');
+  assert.deepEqual(s, copy);
+});
+
+test('libero schodzi z pierwszej linii po rotacji i wraca środkowy', () => {
+  // libero (99) zastąpił środkowego (3) na pozycji 5 (indeks 4); po rotacji ląduje na pozycji 4 (indeks 3)
+  let s = live([1, 2, 7, 4, 3, 6], false);
+  s = G.substitute(s, 4, 99, libero);
+  assert.deepEqual(s.liberoFor, { 99: 3 });
+  const { state } = G.finishRally(s, 'us', 'attack');
+  // po rotacji court = [2,7,4,99,6,1]: libero na indeksie 3 -> wraca 3
+  assert.equal(state.court[3], 3);
+  assert.deepEqual(state.liberoFor, {});
+});
+
+test('libero na tyłach zostaje po rotacji', () => {
+  let s = live([1, 2, 3, 4, 5, 6], false);
+  s = G.substitute(s, 5, 99, libero); // libero za zawodnika z pozycji 6
+  const { state } = G.finishRally(s, 'us', 'attack');
+  // rotacja: indeks 5 -> indeks 4 (pozycja 5), nadal tył
+  assert.equal(state.court[4], 99);
+});
+
+test('zmiana libero na zwykłego zawodnika czyści liberoFor', () => {
+  let s = live();
+  s = G.substitute(s, 5, 99, libero);
+  s = G.substitute(s, 5, 6, libero);
+  assert.deepEqual(s.liberoFor, {});
+  assert.equal(s.court[5], 6);
+});
+
+test('wykrywanie końca seta: 25 z przewagą 2, nie 25:24', () => {
+  assert.equal(G.setWinner(25, 24, 1, 5), null);
+  assert.equal(G.setWinner(26, 24, 1, 5), 'us');
+  assert.equal(G.setWinner(20, 25, 2, 5), 'them');
+  assert.equal(G.setWinner(15, 13, 5, 5), 'us'); // set decydujący do 15
+  assert.equal(G.setWinner(15, 14, 5, 5), null);
+  assert.equal(G.setWinner(15, 13, 3, 5), null); // set 3 z 5 do 25
+  assert.equal(G.setWinner(15, 13, 3, 3), 'us'); // set 3 z 3 do 15
+});
+
+test('koniec seta ustawia fazę i liczy sety, koniec meczu po 3 setach', () => {
+  let s = live();
+  s.scoreUs = 24;
+  s.scoreThem = 20;
+  let r = G.finishRally(s, 'us', 'attack');
+  assert.equal(r.state.phase, 'setover');
+  assert.equal(r.state.setsUs, 1);
+  assert.deepEqual(r.state.lastSet, { no: 1, us: 25, them: 20 });
+
+  s = live();
+  s.setsUs = 2;
+  s.scoreUs = 24;
+  s.scoreThem = 10;
+  r = G.finishRally(s, 'us', 'attack');
+  assert.equal(r.state.phase, 'matchover');
+});
+
+test('nextSet: kolejny set, wynik 0:0, składem startowym poprzedniego i zmianą zagrywki', () => {
+  let s = live([1, 2, 3, 4, 5, 6], true);
+  s = G.nextSet(s);
+  assert.equal(s.phase, 'setup');
+  assert.equal(s.setNo, 2);
+  assert.deepEqual(s.setupCourt, [1, 2, 3, 4, 5, 6]);
+  assert.equal(s.setupServe, false);
+});
+
+test('autoEnd: jednoznaczne zakończenia vs gra toczy się dalej', () => {
+  assert.deepEqual(G.autoEnd('serve', 3), { winner: 'us', reason: 'ace' });
+  assert.deepEqual(G.autoEnd('serve', 0), { winner: 'them', reason: 'error' });
+  assert.equal(G.autoEnd('serve', 2), null);
+  assert.equal(G.autoEnd('receive', 3), null);
+  assert.deepEqual(G.autoEnd('receive', 0), { winner: 'them', reason: 'ace' });
+  assert.deepEqual(G.autoEnd('attack', null, 'kill'), { winner: 'us', reason: 'attack' });
+  assert.equal(G.autoEnd('attack', null, 'continue'), null); // obroniony przez rywala
+  assert.deepEqual(G.autoEnd('attack', null, 'blocked'), { winner: 'them', reason: 'block' });
+  assert.equal(G.autoEnd('block', null, 'touch'), null);
+  assert.deepEqual(G.autoEnd('block', null, 'kill'), { winner: 'us', reason: 'block' });
+  assert.equal(G.autoEnd('dig', 2), null);
+});
+
+test('isPressure zgadza się z definicją w SQL', () => {
+  assert.equal(G.isPressure(1, 5, 20, 20), true);
+  assert.equal(G.isPressure(1, 5, 22, 20), true);
+  assert.equal(G.isPressure(1, 5, 23, 20), false);
+  assert.equal(G.isPressure(1, 5, 19, 20), false);
+  assert.equal(G.isPressure(5, 5, 10, 11), true);
+  assert.equal(G.isPressure(3, 3, 10, 10), true);
+});
+
+test('reconstruct odtwarza stan z wymian w bazie', () => {
+  // dwie wymiany w secie 1: pierwsza wygrana przez rywala, druga przez nas na zagrywce rywala (rotacja)
+  const mk = (n, su, st, serve, winner, c) => ({
+    set_number: 1, rally_number: n, score_us: su, score_them: st, we_serve: serve, winner, reason: 'attack',
+    pos1: c[0], pos2: c[1], pos3: c[2], pos4: c[3], pos5: c[4], pos6: c[5],
+  });
+  const rows = [
+    mk(1, 0, 0, true, 'them', [1, 2, 3, 4, 5, 6]),
+    mk(2, 0, 1, false, 'us', [1, 2, 3, 4, 5, 6]),
+  ];
+  const s = G.reconstruct(match, rows);
+  assert.equal(s.phase, 'live');
+  assert.equal(s.scoreUs, 1);
+  assert.equal(s.scoreThem, 1);
+  assert.equal(s.rallyNo, 3);
+  assert.equal(s.weServe, true);
+  assert.deepEqual(s.court, [2, 3, 4, 5, 6, 1]);
+  assert.deepEqual(s.setStartCourt, [1, 2, 3, 4, 5, 6]);
+});
+
+test('reconstruct: policzone wygrane sety i set zakończony', () => {
+  const row = (set, n, su, st, winner) => ({
+    set_number: set, rally_number: n, score_us: su, score_them: st, we_serve: true, winner, reason: 'ace',
+    pos1: 1, pos2: 2, pos3: 3, pos4: 4, pos5: 5, pos6: 6,
+  });
+  const rows = [row(1, 49, 24, 20, 'us'), row(2, 1, 0, 0, 'us'), row(2, 45, 24, 25, 'them')];
+  // set 2: 24:25 po wymianie nr 45 wygranej przez rywala -> 24:26, set zakończony
+  const s = G.reconstruct(match, rows);
+  assert.equal(s.setsUs, 1);
+  assert.equal(s.setsThem, 1);
+  assert.equal(s.phase, 'setover');
+  assert.equal(s.setNo, 2);
+});
