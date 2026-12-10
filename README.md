@@ -1,2 +1,94 @@
 # VolleyStat
-Volleyball statistics app
+
+Statystyki siatkarskie drużyny: wpisywanie akcji w trakcie meczu na telefonie, a po meczu wspólny podgląd dla całej drużyny.
+Aplikacja webowa (PWA) hostowana na GitHub Pages, dane w Supabase. Całość mieści się w darmowych planach.
+
+## Co umie
+
+- **Wpisywanie meczu** (zakładka „Wpisuj”, po zalogowaniu): sześciu zawodników z boiska jako duże przyciski, potem akcja i ocena.
+  Zagrywka, przyjęcie, wystawa i obrona oceniane są 0–3, atak i blok mają wyniki słowne (punkt / obroniony / zablokowany / błąd).
+- **Wymiana nie musi kończyć się punktem.** Obroniony atak, dotknięcie bloku, dobre przyjęcie itd. nie zamykają wymiany.
+  Wymianę zamykają akcje jednoznaczne (as, błąd, punktowy atak, blok) albo przyciski „Punkt nasz” / „Punkt rywala”.
+- **Automatyczna rotacja** po odzyskaniu zagrywki, zmiany zawodników, libero (sam schodzi z pierwszej linii), koniec seta (25 / w decydującym 15, przewaga 2).
+- **Kontekst każdej akcji:** wynik przed wymianą, numer seta, pozycja na boisku, kto zagrywał. Dzięki temu statystyki da się liczyć „pod presją”.
+- **Cofnij** działa także na wymianę, która już trafiła do bazy.
+- **Praca bez zasięgu:** wymiany czekają w telefonie i wysyłają się same, gdy wróci internet (plakietka „✓ zapisane” / „⏳ do wysłania” w nagłówku).
+- **Statystyki dla wszystkich z linkiem** (bez logowania): sezon, presja (luz vs presja z różnicą), per mecz.
+
+## Uruchomienie krok po kroku
+
+### 1. Baza (Supabase)
+
+W *SQL Editor* uruchom po kolei:
+
+1. `db/schema.sql`: tabele, polityki dostępu i widoki ze statystykami,
+2. `db/002_app_functions.sql`: funkcje używane przez aplikację (zapis wymiany, sprawdzanie uprawnień).
+
+Potem w *Authentication → Users* utwórz konta (e-mail + hasło) dla osób, które mają wpisywać dane, i dopisz ich UID do tabeli `scouts`:
+
+```sql
+insert into scouts (user_id, note) values
+  ('UID-pierwszej-osoby', 'Imię 1'),
+  ('UID-drugiej-osoby',   'Imię 2');
+```
+
+### 2. Konfiguracja
+
+W `web/config.js` wpisz adres projektu (*Project Settings → API → Project URL*). Klucz `publishable` jest już wpisany.
+**Nigdy nie wpisuj tam klucza `secret` / `service_role`.**
+
+### 3. Publikacja (GitHub Pages)
+
+*Settings → Pages → Build and deployment → Source: GitHub Actions.* Po wpisaniu zmian do `main` workflow `Deploy to GitHub Pages`
+uruchomi testy i opublikuje katalog `web/`. Adres: `https://<twoj-login>.github.io/VolleyStat/`.
+
+Zadanie `Supabase keep-alive` pinguje bazę raz dziennie, żeby darmowy projekt nie został wstrzymany.
+Uwaga: GitHub wyłącza zaplanowane zadania w repozytorium bez żadnej aktywności przez 60 dni. Wystarczy wtedy włączyć je ponownie w zakładce *Actions*.
+
+### 4. Instalacja na telefonie
+
+Otwórz link w przeglądarce i wybierz *Dodaj do ekranu głównego* (iPhone: Safari → Udostępnij → Do ekranu początkowego).
+
+## Zasady pracy w hali
+
+- **Jeden mecz = jedna osoba wpisująca naraz.** Dwie osoby wpisujące ten sam mecz równolegle wygenerują konflikt numerów wymian
+  (baza go wykryje i aplikacja pokaże błąd synchronizacji). Zmiana osoby: pierwsza kończy wpisywanie, druga wybiera *Wznów mecz*.
+- Różne osoby mogą wpisywać **różne** mecze, a statystyki przeglądać mogą wszyscy w dowolnej chwili.
+- Wymiana jest zapisywana przy jej zakończeniu. Nieskończona wymiana żyje tylko w telefonie (przetrwa odświeżenie strony).
+
+## Skale ocen
+
+| | 0 | 1 | 2 | 3 |
+|---|---|---|---|---|
+| Zagrywka | błąd | łatwa | trudna | as |
+| Przyjęcie | błąd / as rywala | słabe | dobre | idealne |
+| Wystawa | błąd | słaba | dobra | idealna |
+| Obrona | nieudana | słaba | dobra | idealna |
+
+Atak: punkt, obroniony (gramy dalej), zablokowany, błąd. Blok: punkt, dotknięcie, błąd.
+
+## Definicja „presji”
+
+Oba zespoły mają co najmniej 20 punktów (w secie decydującym 10), a różnica wynosi najwyżej 2.
+Zdefiniowana jest w SQL (`is_pressure()` w `db/schema.sql`) i powtórzona w `web/game.js` (żółty znacznik „presja” na ekranie wpisywania).
+Zmiana definicji w SQL przelicza wszystkie dotychczasowe statystyki wstecz, bo w bazie zapisujemy surowy kontekst, a nie gotową etykietę.
+
+## Struktura
+
+```
+db/schema.sql               tabele, RLS, widoki statystyk
+db/002_app_functions.sql    save_rally(), am_scout()
+web/                        aplikacja (czysty JS, bez budowania)
+  game.js                   logika meczu (rotacja, libero, koniec seta), testowana w Node
+  api.js                    Supabase + kolejka offline
+  app.js, style.css, ...    interfejs
+tests/game.test.mjs         testy logiki:  node --test tests/game.test.mjs
+.github/workflows/          publikacja na Pages i keep-alive
+```
+
+## Lokalnie
+
+```
+node --test tests/game.test.mjs      # testy logiki
+cd web && python3 -m http.server     # podgląd na http://localhost:8000
+```
