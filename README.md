@@ -22,7 +22,8 @@ Aplikacja webowa (PWA) hostowana na GitHub Pages, dane w Supabase. Całość mie
 W *SQL Editor* uruchom po kolei:
 
 1. `db/schema.sql`: tabele, polityki dostępu i widoki ze statystykami,
-2. `db/002_app_functions.sql`: funkcje używane przez aplikację (zapis wymiany, sprawdzanie uprawnień).
+2. `db/002_app_functions.sql`: funkcje używane przez aplikację (zapis wymiany, sprawdzanie uprawnień),
+3. `db/003_grants.sql`: uprawnienia dla ról API. Nowe projekty Supabase nie nadają ich same, a bez nich API zwraca `permission denied for table ...`.
 
 Potem w *Authentication → Users* utwórz konta (e-mail + hasło) dla osób, które mają wpisywać dane, i dopisz ich UID do tabeli `scouts`:
 
@@ -78,6 +79,7 @@ Zmiana definicji w SQL przelicza wszystkie dotychczasowe statystyki wstecz, bo w
 ```
 db/schema.sql               tabele, RLS, widoki statystyk
 db/002_app_functions.sql    save_rally(), am_scout()
+db/003_grants.sql           uprawnienia ról anon / authenticated
 web/                        aplikacja (czysty JS, bez budowania)
   game.js                   logika meczu (rotacja, libero, koniec seta), testowana w Node
   api.js                    Supabase + kolejka offline
