@@ -434,17 +434,19 @@ async function refreshData(quiet = false) {
   }
 }
 
+// Zwraca true, jeśli udało się sprawdzić uprawnienia (albo nikt nie jest zalogowany).
 async function refreshScout() {
   if (!ui.user) {
     ui.isScout = false;
     store.set('vs_scout', false);
-    return;
+    return true;
   }
   try {
-    ui.isScout = await api.amScout();
+    ui.isScout = await api.withTimeout(api.amScout(), 8000, 'sprawdzanie uprawnień');
     store.set('vs_scout', ui.isScout);
+    return true;
   } catch {
-    /* offline: zostaje ostatnia znana wartość */
+    return false; /* offline lub brak odpowiedzi: zostaje ostatnia znana wartość */
   }
 }
 
@@ -716,10 +718,14 @@ $app.addEventListener('submit', async (e) => {
         restore();
         return toast('Logowanie nie powiodło się: ' + res.error.message, 'bad');
       }
+      // Użytkownika bierzemy prosto z odpowiedzi logowania (bez kolejnych zapytań),
+      // zamykamy okno od razu, a uprawnienia sprawdzamy już z limitem czasu.
       ui.modal = null;
-      ui.user = await api.getUser();
-      await refreshScout();
-      if (!ui.isScout) toast('Zalogowano, ale to konto nie ma uprawnień do wpisywania (brak wpisu w tabeli scouts).', 'bad');
+      ui.user = res.data?.session?.user ?? res.data?.user ?? null;
+      render();
+      const checked = await refreshScout();
+      if (!checked) toast('Zalogowano, ale serwer nie odpowiedział na sprawdzenie uprawnień. Odśwież stronę.', 'bad');
+      else if (!ui.isScout) toast('Zalogowano, ale to konto nie ma uprawnień do wpisywania (brak wpisu w tabeli scouts).', 'bad');
       else ui.tab = 'live';
       render();
       await refreshData(true);
@@ -759,7 +765,7 @@ async function init() {
     await refreshScout();
     render();
   });
-  ui.user = await api.getUser().catch(() => null);
+  ui.user = await api.withTimeout(api.getUser(), 6000, 'odczyt sesji').catch(() => null);
   await refreshScout();
   if (ui.isScout && ui.live.phase === 'live') ui.tab = 'live'; // wróć do trwającego meczu po odświeżeniu strony
   render();
