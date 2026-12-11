@@ -9,7 +9,11 @@ Aplikacja webowa (PWA) hostowana na GitHub Pages, dane w Supabase. Całość mie
   Zagrywka, przyjęcie, wystawa i obrona oceniane są 0–3, atak i blok mają wyniki słowne (punkt / obroniony / zablokowany / błąd).
 - **Wymiana nie musi kończyć się punktem.** Obroniony atak, dotknięcie bloku, dobre przyjęcie itd. nie zamykają wymiany.
   Wymianę zamykają akcje jednoznaczne (as, błąd, punktowy atak, blok) albo przyciski „Punkt nasz” / „Punkt rywala”.
-- **Automatyczna rotacja** po odzyskaniu zagrywki, zmiany zawodników, libero (sam schodzi z pierwszej linii), koniec seta (25 / w decydującym 15, przewaga 2).
+- **Automatyczna rotacja** po odzyskaniu zagrywki, zmiany zawodników, koniec seta (25 / w decydującym 15, przewaga 2).
+- **Libero** jest zawsze widoczny pod boiskiem (wybierasz go przy składzie startowym; jedyne libero w drużynie jest wybrane samo).
+  Wchodzi sam za środkowego, który stoi w obronie (pozycje 5 i 6), schodzi, gdy rotacja zaprowadzi go do pierwszej linii, i nie zagrywa
+  (środkowy na pozycji 1 zagrywa sam). Gdy libero jest na boisku, klikasz go tak samo jak pozostałych. Automat można wyłączyć w menu „⋯”,
+  a ręczne zmiany zawsze działają przez „Zmiana”. W bazie w `pos1`–`pos6` zapisują się zawodnicy faktycznie stojący na boisku, z libero.
 - **Kontekst każdej akcji:** wynik przed wymianą, numer seta, pozycja na boisku, kto zagrywał. Dzięki temu statystyki da się liczyć „pod presją”.
 - **Cofnij** działa także na wymianę, która już trafiła do bazy.
 - **Praca bez zasięgu:** wymiany czekają w telefonie i wysyłają się same, gdy wróci internet (plakietka „✓ zapisane” / „⏳ do wysłania” w nagłówku).

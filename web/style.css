@@ -177,3 +177,14 @@ table.stats .low { opacity: 0.45; }
 .close { width: 100%; margin-top: 4px; }
 .toast { position: fixed; left: 12px; right: 12px; bottom: calc(80px + env(safe-area-inset-bottom)); z-index: 30; background: var(--navy); color: #fff; padding: 12px 14px; border-radius: 12px; text-align: center; font-weight: 600; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3); }
 .toast.bad { background: var(--bad); }
+
+/* ---------- libero (siódmy kafelek pod boiskiem) */
+.libero { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 14px; margin: 0 0 8px; border-radius: 14px; background: var(--card); border: 3px solid var(--line); text-align: left; position: relative; }
+.libero .num { font-size: 22px; min-width: 28px; }
+.libero .nm { font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.libero .txt { flex: 1; min-width: 0; display: grid; }
+.libero small { font-size: 12px; }
+.libero .role { font-size: 11px; font-weight: 800; color: var(--mut); }
+.libero.on { border-color: var(--us); }
+.libero.off { border-style: dashed; opacity: 0.75; }
+.libero.sel { border-color: var(--accent); background: var(--sel); }
