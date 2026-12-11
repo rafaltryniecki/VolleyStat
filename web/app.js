@@ -49,6 +49,12 @@ const ui = {
 
 const P = (id) => ui.players.find((p) => p.id === id);
 const isLibero = (id) => P(id)?.role === 'libero';
+const roleOf = (id) => P(id)?.role;
+// Jeśli drużyna ma dokładnie jedno aktywne libero, wybieramy je domyślnie.
+const defaultLibero = () => {
+  const l = ui.players.filter((p) => p.active && p.role === 'libero');
+  return l.length === 1 ? l[0].id : null;
+};
 const persistLive = () => {
   store.set('vs_live', ui.live);
   store.set('vs_undo', ui.undo.slice(-60));
@@ -254,12 +260,31 @@ function slotBtn(i, opts) {
 const courtGrid = (opts) =>
   `<div class="court"><div class="net">siatka</div><div class="row3">${[3, 2, 1].map((i) => slotBtn(i, opts)).join('')}</div><div class="row3">${[4, 5, 0].map((i) => slotBtn(i, opts)).join('')}</div></div>`;
 
+// Kafelek libero: zawsze widoczny pod boiskiem (lub w ustawianiu składu).
+function liberoTile(mode) {
+  const L = ui.live;
+  const p = P(L.libero);
+  if (mode === 'setup') {
+    return `<button type="button" class="libero ${p ? 'on' : 'off'}" data-act="setuplibero">
+      ${p ? `<span class="num">${p.jersey_number ?? ''}</span><span class="txt"><span class="nm">${esc(p.name)}</span><small>libero · kliknij, żeby zmienić</small></span>`
+          : '<span class="nm">Wybierz libero (opcjonalnie)</span>'}</button>`;
+  }
+  if (!p) return '';
+  const idx = L.court.indexOf(L.libero);
+  const on = idx >= 0;
+  const replaced = on ? P(L.liberoFor?.[L.libero])?.name : null;
+  const state = on ? `na boisku · poz. ${idx + 1}${replaced ? ' · za ' + esc(replaced) : ''}` : 'na ławce';
+  return `<button type="button" class="libero ${on ? 'on' : 'off'} ${ui.sel === L.libero ? 'sel' : ''}" data-act="picklibero">
+    <span class="num">${p.jersey_number ?? ''}</span><span class="txt"><span class="nm">${esc(p.name)}</span><small>${state}</small></span><span class="role">L</span></button>`;
+}
+
 function setupView() {
   const L = ui.live;
   const ok = L.setupCourt.every((x) => x != null);
   return `<section class="card"><h2>Set ${L.setNo}: skład startowy</h2>
-    <p class="note">${esc(L.matchName)}. Kliknij pozycję i wybierz zawodnika (bez libero). Pozycja 1 zagrywa.</p>
+    <p class="note">${esc(L.matchName)}. Kliknij pozycję i wybierz zawodnika (bez libero, libero wybierasz poniżej). Pozycja 1 zagrywa. Libero wejdzie samo za środkowego w obronie.</p>
     ${courtGrid({ ids: L.setupCourt, act: 'setupslot' })}
+    ${liberoTile('setup')}
     <label class="check"><input type="checkbox" id="serveFirst" ${L.setupServe ? 'checked' : ''} data-act="setupserve"> Zaczynamy zagrywką</label>
     <button class="primary big" type="button" data-act="startset" ${ok ? '' : 'disabled'}>Start seta ${L.setNo}</button>
     <button class="ghost" type="button" data-act="closematch">Porzuć wpisywanie</button></section>`;
@@ -314,6 +339,7 @@ function courtView() {
       <button type="button" class="ghost" data-act="menu">⋯</button>
     </div>
     ${courtGrid({ ids: L.court, sel: ui.sel, serving: L.weServe, act: 'pick' })}
+    ${liberoTile('live')}
     ${actionPanel()}
     <div class="log">${L.actions.length ? L.actions.slice(-3).map((a) => `<div>${actionLabel(a)}</div>`).join('') : '<div class="muted">Wymiana nr ' + L.rallyNo + ': brak akcji</div>'}</div>
     <div class="endbar">
@@ -352,6 +378,11 @@ function modalHtml() {
       inner = `<h3>Pozycja ${m.i + 1}</h3>${playerPick(avail, 'slotpick')}`;
       break;
     }
+    case 'liberopick': {
+      const list = ui.players.filter((p) => p.active && p.role === 'libero');
+      inner = `<h3>Libero</h3>${playerPick(list, 'liberopick')}<div class="stack"><button type="button" class="act" data-act="liberopick" data-id="">Bez libero</button></div>`;
+      break;
+    }
     case 'bench': {
       const on = new Set(ui.live.court);
       const avail = ui.players.filter((p) => p.active && !on.has(p.id));
@@ -368,6 +399,7 @@ function modalHtml() {
     case 'menu':
       inner = `<h3>Menu meczu</h3><div class="stack">
         <button type="button" class="act" data-act="closematch">Zakończ wpisywanie tego meczu</button>
+        ${ui.live.libero != null ? `<button type="button" class="act" data-act="toggleliberoauto">Libero wchodzi samo za środkowego: <b>${ui.live.liberoAuto === false ? 'NIE' : 'TAK'}</b></button>` : ''}
         <button type="button" class="act" data-act="reloadplayers">Odśwież listę zawodników</button></div>
         <p class="note">Zapisane wymiany zostają w bazie. Mecz można wznowić z listy „Wznów mecz”.</p>`;
       break;
@@ -464,7 +496,7 @@ function mutate(fn, closes = null) {
 }
 
 function applyFinish(winner, reason) {
-  const { state, payload } = G.finishRally(ui.live, winner, reason);
+  const { state, payload } = G.finishRally(ui.live, winner, reason, roleOf);
   ui.live = state;
   api.enqueueSave(payload);
 }
@@ -498,6 +530,7 @@ async function startNewMatch(f) {
   try {
     const m = await api.createMatch({ name: f.get('name').trim(), played_on: f.get('date'), best_of: Number(f.get('best_of')) });
     ui.live = G.startMatch(m);
+    ui.live.libero = defaultLibero();
     ui.undo = [];
     persistLive();
     refreshData(true);
@@ -511,7 +544,8 @@ async function resume(id) {
   try {
     await api.flush(); // najpierw wyślij własne zaległości, żeby stan z bazy był pełny
     const [match, rows] = await Promise.all([api.getMatch(id), api.listRallies(id)]);
-    ui.live = G.reconstruct(match, rows);
+    ui.live = G.reconstruct(match, rows, roleOf);
+    if (ui.live.libero == null) ui.live.libero = defaultLibero();
     ui.undo = [];
     persistLive();
     render();
@@ -592,12 +626,38 @@ const handlers = {
     persistLive();
     render();
   },
+  setuplibero: () => {
+    ui.modal = { type: 'liberopick' };
+    render();
+  },
+  liberopick: (d) => {
+    ui.live.libero = d.id ? Number(d.id) : null;
+    ui.modal = null;
+    persistLive();
+    render();
+  },
+  picklibero: () => {
+    const L = ui.live;
+    if (ui.subMode) return;
+    if (!L.court.includes(L.libero)) {
+      toast('Libero jest na ławce. Wchodzi, gdy środkowy stanie w obronie (pozycja 5 lub 6). W razie potrzeby użyj „Zmiana”.', 'bad');
+      return;
+    }
+    ui.sel = ui.sel === L.libero ? null : L.libero;
+    ui.selAction = null;
+    render();
+  },
+  toggleliberoauto: () => {
+    ui.live.liberoAuto = ui.live.liberoAuto === false;
+    persistLive();
+    render();
+  },
   setupserve: (d, el) => {
     ui.live.setupServe = el.checked;
     persistLive();
   },
   startset: () => {
-    ui.live = G.startSet(ui.live, ui.live.setupCourt, ui.live.setupServe);
+    ui.live = G.startSet(ui.live, ui.live.setupCourt, ui.live.setupServe, roleOf);
     ui.undo = [];
     persistLive();
     render();
@@ -767,6 +827,7 @@ async function init() {
   });
   ui.user = await api.withTimeout(api.getUser(), 6000, 'odczyt sesji').catch(() => null);
   await refreshScout();
+  if (ui.live.phase !== 'none' && ui.live.libero === undefined) ui.live.libero = defaultLibero();
   if (ui.isScout && ui.live.phase === 'live') ui.tab = 'live'; // wróć do trwającego meczu po odświeżeniu strony
   render();
   await refreshData(true);

@@ -102,6 +102,8 @@ export function startMatch(match) {
     setsThem: 0,
     setupCourt: [null, null, null, null, null, null],
     setupServe: true,
+    libero: null, // id zawodnika libero (opcjonalnie), wybierany przy składzie
+    liberoAuto: true, // libero samo wchodzi za środkowego w obronie
     liberoFor: {},
     actions: [],
     scoreUs: 0,
@@ -110,8 +112,8 @@ export function startMatch(match) {
   };
 }
 
-export function startSet(s, court, weServe) {
-  return {
+export function startSet(s, court, weServe, roleOf) {
+  const n = {
     ...structuredClone(s),
     phase: 'live',
     court: [...court],
@@ -125,6 +127,8 @@ export function startSet(s, court, weServe) {
     actions: [],
     setupCourt: undefined,
   };
+  applyLibero(n, roleOf);
+  return n;
 }
 
 export function nextSet(s) {
@@ -155,8 +159,27 @@ function liberoLeavesFrontRow(n) {
   }
 }
 
+// Ustawia libero po rotacji lub na starcie seta:
+//  1) libero schodzi z pierwszej linii (wraca zastąpiony zawodnik),
+//  2) jeśli libero nie ma na boisku, wchodzi za środkowego stojącego w obronie (pozycje 5 i 6).
+// Na pozycji 1 (zagrywka) środkowy zostaje, więc libero nie zagrywa.
+// roleOf(id) zwraca rolę zawodnika; bez niej nic nie robimy automatycznie.
+export function applyLibero(n, roleOf) {
+  liberoLeavesFrontRow(n);
+  if (!roleOf || n.libero == null || n.liberoAuto === false) return;
+  if (n.court.includes(n.libero)) return;
+  for (const i of [5, 4]) {
+    if (roleOf(n.court[i]) === 'middle') {
+      n.liberoFor = n.liberoFor || {};
+      n.liberoFor[n.libero] = n.court[i];
+      n.court[i] = n.libero;
+      return;
+    }
+  }
+}
+
 // Zamyka wymianę: zwraca nowy stan + ładunek do zapisu w bazie.
-export function finishRally(s, winner, reason) {
+export function finishRally(s, winner, reason, roleOf) {
   const c = s.court;
   const payload = {
     match_id: s.matchId,
@@ -186,7 +209,7 @@ export function finishRally(s, winner, reason) {
       // odzyskaliśmy zagrywkę: rotacja
       n.court = rotate(s.court);
       n.weServe = true;
-      liberoLeavesFrontRow(n);
+      applyLibero(n, roleOf);
     }
   } else {
     n.scoreThem += 1;
@@ -221,7 +244,7 @@ export function liberoInFront(s, isLibero) {
 }
 
 // Odtwarza stan meczu z wymian zapisanych w bazie (do wznowienia wpisywania).
-export function reconstruct(match, rows) {
+export function reconstruct(match, rows, roleOf) {
   const s = startMatch(match);
   if (!rows.length) return s;
 
@@ -263,5 +286,14 @@ export function reconstruct(match, rows) {
     rallyNo: last.rally_number,
     setupCourt: undefined,
   };
-  return finishRally(base, last.winner, last.reason).state;
+  if (roleOf) {
+    // Odtwórz libero: jeśli stoi na boisku, zastąpił środkowego ze składu startowego, którego teraz nie ma.
+    const lib = base.court.find((id) => roleOf(id) === 'libero');
+    if (lib != null) {
+      base.libero = lib;
+      const off = base.setStartCourt.find((id) => roleOf(id) === 'middle' && !base.court.includes(id));
+      if (off != null) base.liberoFor = { [lib]: off };
+    }
+  }
+  return finishRally(base, last.winner, last.reason, roleOf).state;
 }

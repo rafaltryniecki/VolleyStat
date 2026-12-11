@@ -177,3 +177,85 @@ test('reconstruct: policzone wygrane sety i set zakończony', () => {
   assert.equal(s.phase, 'setover');
   assert.equal(s.setNo, 2);
 });
+
+// ---------------------------------------------------------------- libero automatycznie
+// 5-1: rozgrywający 1, atakujący 2, środkowi 3 i 6, przyjmujący 4 i 5, libero 99
+const ROLE = { 1: 'setter', 2: 'opposite', 3: 'middle', 4: 'outside', 5: 'outside', 6: 'middle', 99: 'libero' };
+const roleOf = (id) => ROLE[id];
+
+function withLibero(court, auto = true) {
+  const m = G.startMatch(match);
+  m.libero = 99;
+  m.liberoAuto = auto;
+  return G.startSet(m, court, false, roleOf);
+}
+
+test('libero od startu seta wchodzi za środkowego w obronie (pozycja 6)', () => {
+  const s = withLibero([1, 2, 3, 4, 5, 6]); // środkowy 6 stoi na pozycji 6
+  assert.deepEqual(s.court, [1, 2, 3, 4, 5, 99]);
+  assert.deepEqual(s.liberoFor, { 99: 6 });
+  assert.deepEqual(s.setStartCourt, [1, 2, 3, 4, 5, 6], 'skład startowy zostaje bez libero');
+});
+
+test('libero: pełny cykl rotacji (wchodzi, przechodzi na 5, schodzi z pierwszej linii, wchodzi za drugiego środkowego)', () => {
+  let s = withLibero([1, 2, 3, 4, 5, 6]);
+  const step = () => {
+    s.weServe = false; // odzyskujemy zagrywkę => rotacja
+    s = G.finishRally(s, 'us', 'attack', roleOf).state;
+    return s.court.join(',');
+  };
+  assert.equal(step(), '2,3,4,5,99,1', 'libero na pozycji 5');
+  assert.equal(step(), '3,4,5,6,1,2', 'libero zszedł z pierwszej linii, wrócił środkowy 6');
+  assert.equal(step(), '4,5,6,1,2,99', 'środkowy 3 trafił do obrony (pozycja 6) i dostał libero');
+});
+
+test('libero: dokładna kolejność pozycji w czterech rotacjach', () => {
+  let s = withLibero([1, 2, 3, 4, 5, 6]);
+  const seq = [];
+  for (let i = 0; i < 6; i++) {
+    seq.push(s.court.join(','));
+    s.weServe = false;
+    s = G.finishRally(s, 'us', 'attack', roleOf).state;
+  }
+  assert.deepEqual(seq, [
+    '1,2,3,4,5,99',
+    '2,3,4,5,99,1',
+    '3,4,5,6,1,2', // libero zszedł (pozycja 4 -> pierwsza linia), środkowy 6 wrócił; środkowy 3 na pozycji 1 zagrywa
+    '4,5,6,1,2,99', // środkowy 3 w obronie na pozycji 6 -> libero
+    '5,6,1,2,99,4',
+    '6,1,2,3,4,5', // libero zszedł z pierwszej linii, wrócił środkowy 3
+  ]);
+});
+
+test('libero nie wchodzi za środkowego na pozycji 1 (nie zagrywa)', () => {
+  const s = withLibero([6, 2, 3, 4, 5, 1]); // środkowy 6 na pozycji 1
+  assert.equal(s.court[0], 6);
+  assert.equal(s.court.includes(99), false);
+});
+
+test('liberoAuto=false: libero nie wchodzi automatycznie', () => {
+  const s = withLibero([1, 2, 3, 4, 5, 6], false);
+  assert.equal(s.court.includes(99), false);
+  const r = G.finishRally(Object.assign(s, { weServe: false }), 'us', 'attack', roleOf).state;
+  assert.equal(r.court.includes(99), false);
+});
+
+test('bez libero (null) nic się nie zmienia', () => {
+  const m = G.startMatch(match);
+  const s = G.startSet(m, [1, 2, 3, 4, 5, 6], false, roleOf);
+  assert.deepEqual(s.court, [1, 2, 3, 4, 5, 6]);
+});
+
+test('reconstruct odtwarza libero i zastąpionego środkowego', () => {
+  // w bazie zapisane są pozycje FAKTYCZNE (z libero na pozycji 6)
+  const row = (n, su, st, serve, winner, c) => ({
+    set_number: 1, rally_number: n, score_us: su, score_them: st, we_serve: serve, winner, reason: 'attack',
+    pos1: c[0], pos2: c[1], pos3: c[2], pos4: c[3], pos5: c[4], pos6: c[5],
+  });
+  const rows = [row(1, 0, 0, false, 'them', [1, 2, 3, 4, 5, 99])];
+  // wymiana 1 wygrana przez rywala: bez rotacji; libero nadal na pozycji 6
+  // składu startowego nie znamy z pos* (tu pos6=99), więc środkowy nie zostanie odtworzony: libero i tak rozpoznany
+  const s = G.reconstruct(match, rows, roleOf);
+  assert.equal(s.libero, 99);
+  assert.deepEqual(s.court, [1, 2, 3, 4, 5, 99]);
+});
