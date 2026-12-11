@@ -44,7 +44,6 @@ const ui = {
   subMode: false,
   subIdx: null,
   modal: null,
-  toast: null,
   loading: false,
 };
 
@@ -55,15 +54,16 @@ const persistLive = () => {
   store.set('vs_undo', ui.undo.slice(-60));
 };
 
+// Powiadomienia mają własny kontener poza #app: nie przerysowują strony,
+// więc nie kasują tego, co ktoś właśnie wpisuje w formularzu.
+const toastRoot = document.getElementById('toast-root');
 let toastTimer;
 function toast(msg, kind = '') {
-  ui.toast = { msg, kind };
+  toastRoot.innerHTML = `<div class="toast ${kind}" role="status">${esc(msg)}</div>`;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
-    ui.toast = null;
-    render();
-  }, 3500);
-  render();
+    toastRoot.innerHTML = '';
+  }, 5000);
 }
 
 // ====================================================================== widoki: ogólne
@@ -392,13 +392,11 @@ const playerPick = (list, act) =>
         .join('')}</div>`
     : '<p class="empty">Brak dostępnych zawodników. Dodaj ich w zakładce Drużyna.</p>';
 
-const toastHtml = () => (ui.toast ? `<div class="toast ${ui.toast.kind}">${esc(ui.toast.msg)}</div>` : '');
-
 // ====================================================================== render
 
 function render() {
   const y = window.scrollY;
-  $app.innerHTML = `${header()}${nav()}<main>${view()}</main>${modalHtml()}${toastHtml()}`;
+  $app.innerHTML = `${header()}${nav()}<main>${view()}</main>${modalHtml()}`;
   updateBadge();
   window.scrollTo(0, y);
 }
@@ -657,6 +655,7 @@ const handlers = {
     const id = Number(d.id);
     if (isLibero(id) && [1, 2, 3].includes(ui.subIdx)) {
       ui.modal = null;
+      render();
       toast('Libero nie może stać w pierwszej linii (pozycje 2, 3, 4).', 'bad');
       return;
     }
@@ -696,13 +695,33 @@ $app.addEventListener('submit', async (e) => {
   const f = new FormData(form);
   switch (form.dataset.form) {
     case 'login': {
-      const { error } = await api.signIn(f.get('email'), f.get('password'));
-      if (error) return toast('Logowanie nie powiodło się: ' + error.message, 'bad');
+      const btn = form.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      btn.textContent = 'Logowanie…';
+      const restore = () => {
+        btn.disabled = false;
+        btn.textContent = 'Zaloguj';
+      };
+      let res;
+      try {
+        res = await Promise.race([
+          api.signIn(f.get('email'), f.get('password')),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('brak odpowiedzi z serwera (sprawdź internet)')), 15000)),
+        ]);
+      } catch (err) {
+        restore();
+        return toast('Logowanie nie powiodło się: ' + (err.message || err), 'bad');
+      }
+      if (res.error) {
+        restore();
+        return toast('Logowanie nie powiodło się: ' + res.error.message, 'bad');
+      }
       ui.modal = null;
       ui.user = await api.getUser();
       await refreshScout();
-      if (!ui.isScout) toast('Zalogowano, ale to konto nie ma uprawnień do wpisywania.', 'bad');
+      if (!ui.isScout) toast('Zalogowano, ale to konto nie ma uprawnień do wpisywania (brak wpisu w tabeli scouts).', 'bad');
       else ui.tab = 'live';
+      render();
       await refreshData(true);
       break;
     }
