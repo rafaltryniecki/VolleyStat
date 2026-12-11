@@ -109,7 +109,13 @@ window.addEventListener('online', flush);
 export const getUser = async () => (await sb.auth.getSession()).data.session?.user ?? null;
 export const signIn = (email, password) => sb.auth.signInWithPassword({ email, password });
 export const signOut = () => sb.auth.signOut();
-export const onAuth = (f) => sb.auth.onAuthStateChange((_evt, session) => f(session?.user ?? null));
+// UWAGA: wewnątrz callbacku onAuthStateChange nie wolno czekać na inne wywołania Supabase
+// (biblioteka trzyma wtedy blokadę sesji i potrafi się zakleszczyć), dlatego odraczamy je o jeden tik.
+export const onAuth = (f) =>
+  sb.auth.onAuthStateChange((_evt, session) => {
+    const user = session?.user ?? null;
+    setTimeout(() => f(user), 0);
+  });
 
 export async function amScout() {
   const { data, error } = await sb.rpc('am_scout');
