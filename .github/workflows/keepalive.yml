@@ -11,7 +11,12 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout (repozytorium używa skrótów SHA-256, więc bez actions/checkout)
+        run: |
+          git init --object-format=sha256 -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 -q origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
       - name: Ping Supabase
         run: |
           URL=$(grep -o "https://[a-z0-9-]*\.supabase\.co" web/config.js | head -1)
