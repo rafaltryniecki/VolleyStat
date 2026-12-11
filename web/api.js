@@ -6,7 +6,16 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 export const configured = !/TWOJ-PROJEKT/.test(SUPABASE_URL);
-export const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
+// Własna "blokada" sesji: domyślnie biblioteka używa navigator.locks współdzielonego między kartami.
+// Jedna zawieszona karta (np. ze starą wersją aplikacji) potrafi wtedy zablokować logowanie
+// i każde zapytanie na zawsze. Tu blokada nie czeka na inne karty; w zamian używamy jednej karty naraz.
+export const sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
+  auth: { lock: async (_name, _acquireTimeout, fn) => await fn() },
+});
+
+// Żaden krok interfejsu nie może czekać na sieć w nieskończoność.
+export const withTimeout = (p, ms, what) =>
+  Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(`${what}: brak odpowiedzi z serwera`)), ms))]);
 
 const load = (k, d) => {
   try {
