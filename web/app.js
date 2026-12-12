@@ -37,19 +37,26 @@ const ui = {
   players: store.get('vs_players', []),
   matches: store.get('vs_matches', []),
   stats: store.get('vs_stats', []),
+  roleStats: store.get('vs_rolestats', []),
   live: store.get('vs_live', { phase: 'none' }),
   undo: store.get('vs_undo', []),
   sel: null, // wybrany zawodnik (id)
   selAction: null, // wybrany typ akcji
   subMode: false,
+  roleMode: false, // tryb zmiany roli zawodnika na boisku
   subIdx: null,
   modal: null,
   loading: false,
 };
 
 const P = (id) => ui.players.find((p) => p.id === id);
-const isLibero = (id) => P(id)?.role === 'libero';
-const roleOf = (id) => P(id)?.role;
+// Zawodnik może mieć kilka ról (p.roles); p.role to rola główna (domyślna).
+const rolesOf = (p) => (p?.roles?.length ? p.roles : p ? [p.role] : []);
+const roleLabels = (p) => rolesOf(p).map((r) => G.ROLE_LABEL[r] ?? r).join(' · ');
+// Rola, w której zawodnik gra W TYM MECZU (wybrana przez wpisującego), a gdy jej nie ma, rola główna.
+const rolePlayed = (id) => ui.live?.roles?.[id] ?? P(id)?.role;
+const isLibero = (id) => rolePlayed(id) === 'libero';
+const roleOf = rolePlayed;
 // Jeśli drużyna ma dokładnie jedno aktywne libero, wybieramy je domyślnie.
 const defaultLibero = () => {
   const l = ui.players.filter((p) => p.active && p.role === 'libero');
@@ -163,13 +170,34 @@ function pressureTable() {
   <p class="note"><b>Presja</b>: oba zespoły mają co najmniej 20 punktów (w secie decydującym 10) i różnica wynosi najwyżej 2. „luz” to wszystkie pozostałe momenty. Przy małym <i>n</i> (poniżej 5) wynik jest tylko orientacyjny, dlatego jest wyszarzony.</p>`;
 }
 
+function roleStatsTable() {
+  const rows = [...ui.roleStats].sort(
+    (a, b) => a.player_name.localeCompare(b.player_name, 'pl') || String(a.role_played).localeCompare(String(b.role_played), 'pl')
+  );
+  if (!rows.length) return '<p class="empty">Brak danych o rolach. Pojawią się po wpisaniu meczu (i uruchomieniu migracji <code>db/004_multi_roles.sql</code>).</p>';
+  const body = rows
+    .map(
+      (r) => `<tr><th class="stick">${esc(r.player_name)}</th><td class="rolecell">${esc(G.ROLE_LABEL[r.role_played] ?? r.role_played)}</td><td>${r.matches}</td>
+      <td>${r.att_n}</td><td>${num(r.att_kill_pct, '%')}</td><td>${r.rec_n}</td><td>${num(r.rec_avg)}</td><td>${r.serve_n}</td><td>${num(r.serve_avg)}</td>
+      <td>${r.set_n}</td><td>${num(r.set_avg)}</td><td>${r.dig_n}</td><td>${num(r.dig_avg)}</td><td>${r.blk_kill}</td></tr>`
+    )
+    .join('');
+  return `<div class="tablewrap"><table class="stats"><thead>
+    <tr><th rowspan="2" class="stick">Zawodnik</th><th rowspan="2">Rola</th><th rowspan="2">Mecze</th><th colspan="2">Atak</th><th colspan="2">Przyjęcie</th><th colspan="2">Zagrywka</th><th colspan="2">Wystawa</th><th colspan="2">Obrona</th><th>Blok</th></tr>
+    <tr><th class="sub">n</th><th class="sub">skut.</th><th class="sub">n</th><th class="sub">śr</th><th class="sub">n</th><th class="sub">śr</th><th class="sub">n</th><th class="sub">śr</th><th class="sub">n</th><th class="sub">śr</th><th class="sub">pkt</th></tr>
+    </thead><tbody>${body}</tbody></table></div>
+    <p class="note">Statystyki tej samej osoby osobno dla każdej roli, w której grała w meczu. Starsze mecze (sprzed wprowadzenia ról) liczą się jako rola główna zawodnika.</p>`;
+}
+
 function statsView() {
-  const sub = [['season', 'Sezon'], ['pressure', 'Presja'], ['match', 'Mecz']];
+  const sub = [['season', 'Sezon'], ['pressure', 'Presja'], ['roles', 'Role'], ['match', 'Mecz']];
   let body;
   if (ui.statsTab === 'season') {
     body = statsTable(ui.stats.filter((r) => r.scope === 'overall'));
   } else if (ui.statsTab === 'pressure') {
     body = pressureTable();
+  } else if (ui.statsTab === 'roles') {
+    body = roleStatsTable();
   } else {
     const id = ui.statsMatch ?? ui.matches[0]?.match_id;
     const opts = ui.matches
@@ -202,7 +230,8 @@ function teamView() {
     .map(
       (p) => `<li class="row ${p.active ? '' : 'off'}">
       <span class="num">${p.jersey_number ?? ''}</span>
-      <span class="grow"><b>${esc(p.name)}</b><small>${G.ROLE_LABEL[p.role] ?? ''}</small></span>
+      <span class="grow"><b>${esc(p.name)}</b><small>${rolesOf(p).map((r) => (r === p.role && rolesOf(p).length > 1 ? `<b>${G.ROLE_LABEL[r]}</b>` : G.ROLE_LABEL[r])).join(' · ')}</small></span>
+      <button type="button" class="ghost" data-act="editroles" data-id="${p.id}">Role</button>
       <button type="button" class="ghost" data-act="toggleplayer" data-id="${p.id}">${p.active ? 'Ukryj' : 'Przywróć'}</button></li>`
     )
     .join('');
@@ -210,11 +239,14 @@ function teamView() {
     <form data-form="addplayer" class="form">
       <input name="name" placeholder="Imię i nazwisko" required autocomplete="off">
       <input name="jersey" type="number" inputmode="numeric" min="0" max="99" placeholder="Numer">
-      <select name="role">${Object.entries(G.ROLE_LABEL).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
+      <label class="lbl">Rola główna (domyślna w meczu)</label>
+      <select name="role">${roleOptions('outside')}</select>
+      <label class="lbl">Gra też jako (opcjonalnie)</label>
+      <div class="chkgrid">${roleChecks()}</div>
       <button class="primary" type="submit">Dodaj</button>
     </form></section>
     <ul class="list">${rows || '<li class="empty">Brak zawodników.</li>'}</ul>
-    <p class="note">Zawodnika z zapisanymi akcjami nie da się usunąć, można go tylko ukryć (nie pojawi się na liście zmian).</p>`;
+    <p class="note">Zawodnik może mieć kilka ról: rola główna jest domyślna, a w meczu wybierasz, w której gra (przy składzie, zmianie i przyciskiem „Rola”). Zawodnika z zapisanymi akcjami nie da się usunąć, można go tylko ukryć.</p>`;
 }
 
 // ====================================================================== wpisywanie meczu
@@ -253,7 +285,7 @@ function slotBtn(i, opts) {
   if (!p) return `<button type="button" class="${cls}" data-act="${act}" data-i="${i}"><span class="pos">${i + 1}</span><span class="nm">wybierz</span></button>`;
   return `<button type="button" class="${cls}" data-act="${act}" data-i="${i}">
     <span class="pos">${i + 1}</span>${opts.serving && i === 0 ? '<span class="ballmark" title="zagrywa"></span>' : ''}
-    <span class="num">${p.jersey_number ?? ''}</span><span class="nm">${esc(p.name)}</span><span class="role">${G.ROLE_SHORT[p.role] ?? ''}</span></button>`;
+    <span class="num">${p.jersey_number ?? ''}</span><span class="nm">${esc(p.name)}</span><span class="role">${G.ROLE_SHORT[rolePlayed(id)] ?? ''}</span></button>`;
 }
 
 // układ boiska: góra = pierwsza linia (4 3 2), dół = druga linia (5 6 1)
@@ -305,6 +337,9 @@ function actionLabel(a) {
 }
 
 function actionPanel() {
+  if (ui.roleMode) {
+    return `<div class="panel"><p>Zmiana roli: kliknij zawodnika na boisku, któremu chcesz zmienić rolę.</p><button class="ghost" type="button" data-act="roletoggle">Anuluj</button></div>`;
+  }
   if (ui.subMode) {
     return `<div class="panel"><p>Zmiana: kliknij zawodnika na boisku, którego chcesz zmienić.</p><button class="ghost" type="button" data-act="subcancel">Anuluj</button></div>`;
   }
@@ -336,6 +371,7 @@ function courtView() {
     <div class="tools">
       <button type="button" class="ghost" data-act="undo" ${ui.undo.length ? '' : 'disabled'}>↶ Cofnij</button>
       <button type="button" class="ghost ${ui.subMode ? 'on' : ''}" data-act="subtoggle">⇄ Zmiana</button>
+      <button type="button" class="ghost ${ui.roleMode ? 'on' : ''}" data-act="roletoggle">Rola</button>
       <button type="button" class="ghost" data-act="menu">⋯</button>
     </div>
     ${courtGrid({ ids: L.court, sel: ui.sel, serving: L.weServe, act: 'pick' })}
@@ -373,14 +409,37 @@ function modalHtml() {
         <button class="primary" type="submit">Zaloguj</button></form>`;
       break;
     case 'slot': {
-      const used = new Set(ui.live.setupCourt);
-      const avail = ui.players.filter((p) => p.active && p.role !== 'libero' && !used.has(p.id));
+      // własny slot nie liczy się jako zajęty: można wybrać tego samego zawodnika ponownie i zmienić mu rolę
+      const used = new Set(ui.live.setupCourt.filter((_, i) => i !== m.i));
+      const avail = ui.players.filter(
+        (p) => p.active && p.id !== ui.live.libero && rolesOf(p).some((r) => r !== 'libero') && !used.has(p.id)
+      );
       inner = `<h3>Pozycja ${m.i + 1}</h3>${playerPick(avail, 'slotpick')}`;
       break;
     }
     case 'liberopick': {
-      const list = ui.players.filter((p) => p.active && p.role === 'libero');
+      const inLineup = new Set(ui.live.setupCourt);
+      const list = ui.players.filter((p) => p.active && rolesOf(p).includes('libero') && !inLineup.has(p.id));
       inner = `<h3>Libero</h3>${playerPick(list, 'liberopick')}<div class="stack"><button type="button" class="act" data-act="liberopick" data-id="">Bez libero</button></div>`;
+      break;
+    }
+    case 'rolepick': {
+      const p = P(m.id);
+      inner = `<h3>${esc(p?.name)}: w jakiej roli gra?</h3><div class="stack">${m.candidates
+        .map((r) => `<button type="button" class="act ${r === m.current ? 'sug' : ''}" data-act="rolechosen" data-role="${r}">${G.ROLE_LABEL[r]}${r === p?.role ? ' <small>(główna)</small>' : ''}</button>`)
+        .join('')}</div>`;
+      break;
+    }
+    case 'editroles': {
+      const p = P(m.id);
+      const have = new Set(rolesOf(p));
+      inner = `<h3>Role: ${esc(p?.name)}</h3><form data-form="editroles" class="form">
+        <input type="hidden" name="id" value="${p?.id}">
+        <label class="lbl">Rola główna (domyślna w meczu)</label>
+        <select name="role">${roleOptions(p?.role)}</select>
+        <label class="lbl">Gra też jako</label>
+        <div class="chkgrid">${roleChecks(have)}</div>
+        <button class="primary" type="submit">Zapisz</button></form>`;
       break;
     }
     case 'bench': {
@@ -417,10 +476,17 @@ function modalHtml() {
   return `<div class="overlay" data-act="closemodal"><div class="sheet" data-stop>${inner}<button class="ghost close" type="button" data-act="closemodal">Zamknij</button></div></div>`;
 }
 
+const roleOptions = (sel) =>
+  Object.entries(G.ROLE_LABEL).map(([k, l]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${l}</option>`).join('');
+const roleChecks = (have = new Set()) =>
+  Object.entries(G.ROLE_LABEL)
+    .map(([k, l]) => `<label class="chk"><input type="checkbox" name="also" value="${k}" ${have.has(k) ? 'checked' : ''}> ${l}</label>`)
+    .join('');
+
 const playerPick = (list, act) =>
   list.length
     ? `<div class="stack">${list
-        .map((p) => `<button type="button" class="act pick" data-act="${act}" data-id="${p.id}"><span class="num">${p.jersey_number ?? ''}</span>${esc(p.name)} <small>${G.ROLE_LABEL[p.role]}</small></button>`)
+        .map((p) => `<button type="button" class="act pick" data-act="${act}" data-id="${p.id}"><span class="num">${p.jersey_number ?? ''}</span>${esc(p.name)} <small>${roleLabels(p)}</small></button>`)
         .join('')}</div>`
     : '<p class="empty">Brak dostępnych zawodników. Dodaj ich w zakładce Drużyna.</p>';
 
@@ -458,6 +524,12 @@ async function refreshData(quiet = false) {
     store.set('vs_players', players);
     store.set('vs_matches', matches);
     store.set('vs_stats', stats);
+    try {
+      ui.roleStats = await api.listRoleStats();
+      store.set('vs_rolestats', ui.roleStats);
+    } catch {
+      /* widok role_stats powstaje w migracji 004; bez niej reszta aplikacji działa normalnie */
+    }
   } catch (e) {
     if (!quiet) toast('Brak połączenia: pokazuję ostatnie zapisane dane', 'bad');
   } finally {
@@ -521,6 +593,7 @@ function undo() {
   ui.sel = null;
   ui.selAction = null;
   ui.subMode = false;
+  ui.roleMode = false;
   if (e.closes) api.cancelRally(e.closes);
   persistLive();
   render();
@@ -552,6 +625,21 @@ async function resume(id) {
   } catch (e) {
     toast('Nie udało się wczytać meczu: ' + (e.message || e), 'bad');
   }
+}
+
+// Wchodzi zawodnik na pozycję idx w wybranej roli (libero nie może stać w pierwszej linii).
+function completeSub(id, role, idx) {
+  ui.modal = null;
+  if (role === 'libero' && [1, 2, 3].includes(idx)) {
+    render();
+    toast('Libero nie może stać w pierwszej linii (pozycje 2, 3, 4).', 'bad');
+    return;
+  }
+  ui.subMode = false;
+  mutate(() => {
+    ui.live.roles = { ...ui.live.roles, [id]: role };
+    ui.live = G.substitute(ui.live, idx, id, isLibero);
+  });
 }
 
 // ====================================================================== zdarzenia
@@ -621,9 +709,49 @@ const handlers = {
     render();
   },
   slotpick: (d) => {
-    ui.live.setupCourt[ui.modal.i] = Number(d.id);
-    ui.modal = null;
+    const id = Number(d.id);
+    const p = P(id);
+    const L = ui.live;
+    L.roles = L.roles || {};
+    L.setupCourt[ui.modal.i] = id;
+    // kilka ról => pytamy, w której gra w tym meczu; jedna => bez pytania
+    const candidates = rolesOf(p).filter((r) => r !== 'libero');
+    if (candidates.length > 1) {
+      ui.modal = { type: 'rolepick', id, candidates, current: L.roles[id] ?? p.role, then: 'setup' };
+    } else {
+      L.roles[id] = candidates[0];
+      ui.modal = null;
+    }
     persistLive();
+    render();
+  },
+  rolechosen: (d) => {
+    const m = ui.modal;
+    if (!m) return;
+    if (m.then === 'setup') {
+      ui.live.roles = { ...ui.live.roles, [m.id]: d.role };
+      ui.modal = null;
+      persistLive();
+      render();
+    } else if (m.then === 'sub') {
+      completeSub(m.id, d.role, m.idx);
+    } else if (m.then === 'change') {
+      ui.modal = null;
+      ui.roleMode = false;
+      mutate(() => {
+        ui.live.roles = { ...ui.live.roles, [m.id]: d.role };
+      });
+    }
+  },
+  editroles: (d) => {
+    ui.modal = { type: 'editroles', id: Number(d.id) };
+    render();
+  },
+  roletoggle: () => {
+    ui.roleMode = !ui.roleMode;
+    ui.subMode = false;
+    ui.sel = null;
+    ui.selAction = null;
     render();
   },
   setuplibero: () => {
@@ -632,13 +760,14 @@ const handlers = {
   },
   liberopick: (d) => {
     ui.live.libero = d.id ? Number(d.id) : null;
+    if (ui.live.libero != null) ui.live.roles = { ...ui.live.roles, [ui.live.libero]: 'libero' };
     ui.modal = null;
     persistLive();
     render();
   },
   picklibero: () => {
     const L = ui.live;
-    if (ui.subMode) return;
+    if (ui.subMode || ui.roleMode) return;
     if (!L.court.includes(L.libero)) {
       toast('Libero jest na ławce. Wchodzi, gdy środkowy stanie w obronie (pozycja 5 lub 6). W razie potrzeby użyj „Zmiana”.', 'bad');
       return;
@@ -657,7 +786,11 @@ const handlers = {
     persistLive();
   },
   startset: () => {
-    ui.live = G.startSet(ui.live, ui.live.setupCourt, ui.live.setupServe, roleOf);
+    const L = ui.live;
+    L.roles = L.roles || {};
+    for (const id of L.setupCourt) if (!L.roles[id]) L.roles[id] = P(id)?.role; // bez wyboru = rola główna
+    if (L.libero != null) L.roles[L.libero] = 'libero';
+    ui.live = G.startSet(L, L.setupCourt, L.setupServe, roleOf);
     ui.undo = [];
     persistLive();
     render();
@@ -682,6 +815,16 @@ const handlers = {
   // ---- wpisywanie
   pick: (d) => {
     const i = Number(d.i);
+    if (ui.roleMode) {
+      const rid = ui.live.court[i];
+      const rp = P(rid);
+      const cand = rolesOf(rp).filter((r) => r !== 'libero');
+      if (rolePlayed(rid) === 'libero') return toast('Libero ma stałą rolę.', 'bad');
+      if (cand.length < 2) return toast(`${rp?.name} ma tylko jedną rolę. Kolejne dodasz w zakładce Drużyna.`, 'bad');
+      ui.modal = { type: 'rolepick', id: rid, candidates: cand, current: rolePlayed(rid), then: 'change' };
+      render();
+      return;
+    }
     if (ui.subMode) {
       ui.subIdx = i;
       ui.modal = { type: 'bench' };
@@ -705,6 +848,7 @@ const handlers = {
   undo,
   subtoggle: () => {
     ui.subMode = !ui.subMode;
+    ui.roleMode = false;
     ui.sel = null;
     ui.selAction = null;
     render();
@@ -715,18 +859,15 @@ const handlers = {
   },
   benchpick: (d) => {
     const id = Number(d.id);
-    if (isLibero(id) && [1, 2, 3].includes(ui.subIdx)) {
-      ui.modal = null;
-      render();
-      toast('Libero nie może stać w pierwszej linii (pozycje 2, 3, 4).', 'bad');
-      return;
-    }
+    const p = P(id);
+    const cand = rolesOf(p);
     const idx = ui.subIdx;
-    ui.modal = null;
-    ui.subMode = false;
-    mutate(() => {
-      ui.live = G.substitute(ui.live, idx, id, isLibero);
-    });
+    if (cand.length > 1) {
+      ui.modal = { type: 'rolepick', id, candidates: cand, current: p.role, then: 'sub', idx };
+      render();
+    } else {
+      completeSub(id, cand[0], idx);
+    }
   },
   endpt: (d) => {
     ui.modal = { type: 'end', w: d.w };
@@ -794,9 +935,24 @@ $app.addEventListener('submit', async (e) => {
     case 'newmatch':
       await startNewMatch(f);
       break;
+    case 'editroles':
+      try {
+        const role = f.get('role');
+        await api.updatePlayerRoles(Number(f.get('id')), role, [...new Set([role, ...f.getAll('also')])]);
+        ui.modal = null;
+        await refreshData(true);
+      } catch (err) {
+        toast('Nie udało się zapisać ról (czy uruchomiono db/004_multi_roles.sql?): ' + (err.message || err), 'bad');
+      }
+      break;
     case 'addplayer':
       try {
-        await api.addPlayer({ name: f.get('name').trim(), jersey_number: f.get('jersey') === '' ? null : Number(f.get('jersey')), role: f.get('role') });
+        await api.addPlayer({
+          name: f.get('name').trim(),
+          jersey_number: f.get('jersey') === '' ? null : Number(f.get('jersey')),
+          role: f.get('role'),
+          roles: [...new Set([f.get('role'), ...f.getAll('also')])],
+        });
         await refreshData(true);
       } catch (err) {
         toast('Nie udało się dodać: ' + (err.message || err), 'bad');
@@ -827,6 +983,7 @@ async function init() {
   });
   ui.user = await api.withTimeout(api.getUser(), 6000, 'odczyt sesji').catch(() => null);
   await refreshScout();
+  if (ui.live.phase !== 'none' && !ui.live.roles) ui.live.roles = {};
   if (ui.live.phase !== 'none' && ui.live.libero === undefined) ui.live.libero = defaultLibero();
   if (ui.isScout && ui.live.phase === 'live') ui.tab = 'live'; // wróć do trwającego meczu po odświeżeniu strony
   render();

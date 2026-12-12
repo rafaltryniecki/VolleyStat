@@ -259,3 +259,46 @@ test('reconstruct odtwarza libero i zastąpionego środkowego', () => {
   assert.equal(s.libero, 99);
   assert.deepEqual(s.court, [1, 2, 3, 4, 5, 99]);
 });
+
+// ---------------------------------------------------------------- role zagrane w meczu
+test('payload niesie role zagrane przez zawodników na boisku', () => {
+  let s = live([1, 2, 3, 4, 5, 6]);
+  s.roles = { 1: 'setter', 2: 'outside', 3: 'middle', 4: 'outside', 5: 'opposite', 99: 'libero' };
+  const { payload } = G.finishRally(s, 'us', 'ace');
+  assert.deepEqual(payload.roles, { 1: 'setter', 2: 'outside', 3: 'middle', 4: 'outside', 5: 'opposite' }, 'bez zawodnika 6 (brak roli = rola główna) i bez libero na ławce');
+});
+
+test('ta sama osoba może grać raz jako przyjmujący, raz jako rozgrywający', () => {
+  let s = live([1, 2, 3, 4, 5, 6]);
+  s.roles = { 2: 'outside' };
+  assert.equal(G.finishRally(s, 'us', 'ace').payload.roles[2], 'outside');
+  s = structuredClone(s);
+  s.roles[2] = 'setter';
+  assert.equal(G.finishRally(s, 'us', 'ace').payload.roles[2], 'setter');
+});
+
+test('libero automatycznie: o środkowym decyduje rola zagrana, nie rola główna', () => {
+  // zawodnik 5 ma w bazie rolę główną 'outside', ale dziś gra jako środkowy
+  const dbRole = { 1: 'setter', 2: 'opposite', 3: 'middle', 4: 'outside', 5: 'outside', 6: 'outside', 99: 'libero' };
+  const m = G.startMatch(match);
+  m.libero = 99;
+  m.roles = { 5: 'middle' };
+  const roleNow = (id) => m.roles[id] ?? dbRole[id];
+  const s = G.startSet(m, [1, 2, 3, 4, 6, 5], false, roleNow); // 'dzisiejszy środkowy' 5 stoi na pozycji 6
+  assert.deepEqual(s.court, [1, 2, 3, 4, 6, 99]);
+  assert.deepEqual(s.liberoFor, { 99: 5 });
+});
+
+test('reconstruct odtwarza role zagrane i libero na podstawie ról zapisanych w wymianie', () => {
+  const dbRole = { 1: 'setter', 2: 'outside', 3: 'outside', 4: 'middle', 5: 'outside', 6: 'opposite', 99: 'libero' };
+  const row = {
+    set_number: 1, rally_number: 1, score_us: 0, score_them: 0, we_serve: false, winner: 'them', reason: 'attack',
+    pos1: 1, pos2: 6, pos3: 4, pos4: 2, pos5: 3, pos6: 99,
+    roles: { 5: 'middle', 99: 'libero' }, // zawodnik 5 grał jako środkowy (i został zastąpiony przez libero)
+  };
+  const first = { ...row, rally_number: 1, pos6: 5 }; // w pierwszej wymianie 5 stał jeszcze na pozycji 6
+  const s = G.reconstruct(match, [first, row].map((r, i) => ({ ...r, rally_number: i + 1 })), (id) => dbRole[id]);
+  assert.equal(s.libero, 99);
+  assert.equal(s.roles[5], 'middle');
+  assert.deepEqual(s.liberoFor, { 99: 5 });
+});

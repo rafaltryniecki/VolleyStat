@@ -149,5 +149,15 @@ export const listRallies = async (matchId) =>
 
 export const getMatch = async (id) => must(await sb.from('matches').select('*').eq('id', id).single());
 export const createMatch = async (m) => must(await sb.from('matches').insert(m).select().single());
-export const addPlayer = async (p) => must(await sb.from('players').insert(p).select().single());
+// Jeśli migracja db/004 nie została jeszcze uruchomiona (brak kolumny roles), dodajemy zawodnika bez niej.
+export const addPlayer = async (p) => {
+  const r = await sb.from('players').insert(p).select().single();
+  if (r.error && /roles/i.test(r.error.message || '')) {
+    const { roles, ...rest } = p;
+    return must(await sb.from('players').insert(rest).select().single());
+  }
+  return must(r);
+};
+export const updatePlayerRoles = async (id, role, roles) => must(await sb.from('players').update({ role, roles }).eq('id', id));
+export const listRoleStats = async () => must(await sb.from('role_stats').select('*'));
 export const setPlayerActive = async (id, active) => must(await sb.from('players').update({ active }).eq('id', id));
