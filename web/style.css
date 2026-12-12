@@ -188,3 +188,12 @@ table.stats .low { opacity: 0.45; }
 .libero.on { border-color: var(--us); }
 .libero.off { border-style: dashed; opacity: 0.75; }
 .libero.sel { border-color: var(--accent); background: var(--sel); }
+
+/* ---------- role zawodnika */
+.lbl { font-size: 13px; font-weight: 700; color: var(--mut); margin-top: 4px; }
+.chkgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.chk { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-weight: 600; }
+.chk input { width: 20px; height: 20px; }
+.row .grow small b { color: var(--ink); }
+table.stats td.rolecell { text-align: left; font-weight: 600; }
+.tools .ghost { padding: 9px 4px; }

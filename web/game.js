@@ -102,6 +102,7 @@ export function startMatch(match) {
     setsThem: 0,
     setupCourt: [null, null, null, null, null, null],
     setupServe: true,
+    roles: {}, // rola, w której zawodnik gra w tym meczu: { idZawodnika: 'setter' | ... }
     libero: null, // id zawodnika libero (opcjonalnie), wybierany przy składzie
     liberoAuto: true, // libero samo wchodzi za środkowego w obronie
     liberoFor: {},
@@ -191,6 +192,8 @@ export function finishRally(s, winner, reason, roleOf) {
     pos1: c[0], pos2: c[1], pos3: c[2], pos4: c[3], pos5: c[4], pos6: c[5],
     winner,
     reason,
+    // rola zagrana w tej wymianie przez każdego, kto stoi na boisku (bez wpisu = rola główna z bazy)
+    roles: Object.fromEntries(c.filter((id) => s.roles?.[id]).map((id) => [id, s.roles[id]])),
     actions: s.actions.map((a, i) => ({
       seq: i + 1,
       player_id: a.player_id,
@@ -286,14 +289,18 @@ export function reconstruct(match, rows, roleOf) {
     rallyNo: last.rally_number,
     setupCourt: undefined,
   };
+  // role zagrane w ostatniej wymianie (starsze wymiany ich nie mają: wtedy działa rola główna z bazy)
+  base.roles = { ...(last.roles || {}) };
+  const roleNow = (id) => base.roles[id] ?? roleOf?.(id);
   if (roleOf) {
     // Odtwórz libero: jeśli stoi na boisku, zastąpił środkowego ze składu startowego, którego teraz nie ma.
-    const lib = base.court.find((id) => roleOf(id) === 'libero');
+    const lib = base.court.find((id) => roleNow(id) === 'libero');
     if (lib != null) {
       base.libero = lib;
-      const off = base.setStartCourt.find((id) => roleOf(id) === 'middle' && !base.court.includes(id));
+      const off = base.setStartCourt.find((id) => roleNow(id) === 'middle' && !base.court.includes(id));
       if (off != null) base.liberoFor = { [lib]: off };
     }
   }
-  return finishRally(base, last.winner, last.reason, roleOf).state;
+  // dalej rola bierze się z roli zagranej w tym meczu, a dopiero potem z roli głównej
+  return finishRally(base, last.winner, last.reason, roleOf && roleNow).state;
 }

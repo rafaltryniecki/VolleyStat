@@ -10,6 +10,10 @@ Aplikacja webowa (PWA) hostowana na GitHub Pages, dane w Supabase. Całość mie
 - **Wymiana nie musi kończyć się punktem.** Obroniony atak, dotknięcie bloku, dobre przyjęcie itd. nie zamykają wymiany.
   Wymianę zamykają akcje jednoznaczne (as, błąd, punktowy atak, blok) albo przyciski „Punkt nasz” / „Punkt rywala”.
 - **Automatyczna rotacja** po odzyskaniu zagrywki, zmiany zawodników, koniec seta (25 / w decydującym 15, przewaga 2).
+- **Wiele ról na zawodnika:** w zakładce Drużyna każdy ma rolę główną (domyślną) i dowolnie wiele dodatkowych. W meczu wybierasz, w której roli gra:
+  przy składzie startowym i przy zmianie aplikacja pyta o rolę (tylko osoby z kilkoma rolami), a w trakcie meczu przycisk **Rola** pozwala ją zmienić
+  (np. gdy ktoś przechodzi z przyjęcia na atak). Rola zagrana trafia do bazy przy każdej wymianie, więc zakładka Statystyki → **Role** liczy tę samą osobę
+  osobno „jako przyjmujący” i „jako atakujący”. O tym, kto jest środkowym dla automatu libero, decyduje rola zagrana w meczu, a nie rola główna.
 - **Libero** jest zawsze widoczny pod boiskiem (wybierasz go przy składzie startowym; jedyne libero w drużynie jest wybrane samo).
   Wchodzi sam za środkowego, który stoi w obronie (pozycje 5 i 6), schodzi, gdy rotacja zaprowadzi go do pierwszej linii, i nie zagrywa
   (środkowy na pozycji 1 zagrywa sam). Gdy libero jest na boisku, klikasz go tak samo jak pozostałych. Automat można wyłączyć w menu „⋯”,
@@ -28,6 +32,7 @@ W *SQL Editor* uruchom po kolei:
 1. `db/schema.sql`: tabele, polityki dostępu i widoki ze statystykami,
 2. `db/002_app_functions.sql`: funkcje używane przez aplikację (zapis wymiany, sprawdzanie uprawnień),
 3. `db/003_grants.sql`: uprawnienia dla ról API. Nowe projekty Supabase nie nadają ich same, a bez nich API zwraca `permission denied for table ...`.
+4. `db/004_multi_roles.sql`: wiele ról na zawodnika, rola zagrana w wymianie i widok `role_stats`. Nie kasuje danych, można uruchomić na bazie z zapisanymi meczami (starsze wymiany liczą się jako rola główna). **Uruchom ją przed wdrożeniem nowej wersji aplikacji**; bez niej aplikacja działa, ale nie zapisuje ról.
 
 Potem w *Authentication → Users* utwórz konta (e-mail + hasło) dla osób, które mają wpisywać dane, i dopisz ich UID do tabeli `scouts`:
 
@@ -84,6 +89,7 @@ Zmiana definicji w SQL przelicza wszystkie dotychczasowe statystyki wstecz, bo w
 db/schema.sql               tabele, RLS, widoki statystyk
 db/002_app_functions.sql    save_rally(), am_scout()
 db/003_grants.sql           uprawnienia ról anon / authenticated
+db/004_multi_roles.sql      wiele ról na zawodnika, role zagrane w wymianach, role_stats
 web/                        aplikacja (czysty JS, bez budowania)
   game.js                   logika meczu (rotacja, libero, koniec seta), testowana w Node
   api.js                    Supabase + kolejka offline
