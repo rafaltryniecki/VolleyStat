@@ -302,3 +302,26 @@ test('reconstruct odtwarza role zagrane i libero na podstawie ról zapisanych w 
   assert.equal(s.roles[5], 'middle');
   assert.deepEqual(s.liberoFor, { 99: 5 });
 });
+
+// ---------------------------------------------------------------- dostępne akcje (pozycja i rola)
+test('availableActions: blok tylko z pierwszej linii', () => {
+  // indeksy 1, 2, 3 = pozycje 2, 3, 4 (siatka); 0, 4, 5 = pozycje 1, 5, 6 (druga linia)
+  for (const i of [1, 2, 3]) assert.ok(G.availableActions('outside', i).includes('block'), `pozycja ${i + 1}`);
+  for (const i of [0, 4, 5]) assert.ok(!G.availableActions('outside', i).includes('block'), `pozycja ${i + 1}`);
+});
+
+test('availableActions: wystawa tylko dla rozgrywającego, niezależnie od pozycji', () => {
+  for (const role of ['outside', 'middle', 'opposite', 'libero']) {
+    assert.ok(!G.availableActions(role, 1).includes('set'), role);
+  }
+  assert.ok(G.availableActions('setter', 1).includes('set'));
+  assert.ok(G.availableActions('setter', 5).includes('set'), 'rozgrywający w obronie nadal wystawia');
+});
+
+test('availableActions: pełne zestawy dla typowych przypadków', () => {
+  assert.deepEqual(G.availableActions('setter', 2), ['serve', 'receive', 'set', 'attack', 'block', 'dig']);
+  assert.deepEqual(G.availableActions('setter', 5), ['serve', 'receive', 'set', 'attack', 'dig']);
+  assert.deepEqual(G.availableActions('outside', 3), ['serve', 'receive', 'attack', 'block', 'dig']);
+  assert.deepEqual(G.availableActions('outside', 0), ['serve', 'receive', 'attack', 'dig']);
+  assert.deepEqual(G.availableActions('libero', 5), ['serve', 'receive', 'attack', 'dig']);
+});
