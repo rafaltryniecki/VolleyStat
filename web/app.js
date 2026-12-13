@@ -347,9 +347,10 @@ function actionPanel() {
   const p = P(ui.sel);
   if (!ui.selAction) {
     const sug = suggest();
-    return `<div class="panel"><div class="who">${esc(p?.name)}</div><div class="grid3">${G.ACTION_ORDER.map(
-      (a) => `<button type="button" class="act ${a === sug ? 'sug' : ''}" data-act="action" data-a="${a}">${G.ACTIONS[a].label}</button>`
-    ).join('')}</div></div>`;
+    const list = G.availableActions(rolePlayed(ui.sel), ui.live.court.indexOf(ui.sel));
+    return `<div class="panel"><div class="who">${esc(p?.name)}</div><div class="${list.length === 4 ? 'grid2' : 'grid3'}">${list
+      .map((a) => `<button type="button" class="act ${a === sug ? 'sug' : ''}" data-act="action" data-a="${a}">${G.ACTIONS[a].label}</button>`)
+      .join('')}</div></div>`;
   }
   const def = G.ACTIONS[ui.selAction];
   return `<div class="panel"><div class="who">${esc(p?.name)} · ${def.label} <button type="button" class="ghost sm" data-act="back">zmień</button></div>

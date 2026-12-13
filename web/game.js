@@ -27,6 +27,20 @@ export const ACTIONS = {
 };
 export const ACTION_ORDER = ['serve', 'receive', 'set', 'attack', 'block', 'dig'];
 
+// Pozycje drugiej linii (indeksy w court[]): 1 = zagrywka, 5 = lewa obrona, 6 = środek obrony.
+export const BACK_ROW = [0, 4, 5];
+
+// Które akcje można wpisać danemu zawodnikowi:
+//  - blok tylko z pierwszej linii (zawodnik z drugiej linii nie blokuje),
+//  - wystawa tylko dla rozgrywającego (rola zagrana w tym meczu).
+export function availableActions(role, courtIdx) {
+  return ACTION_ORDER.filter((a) => {
+    if (a === 'block' && BACK_ROW.includes(courtIdx)) return false;
+    if (a === 'set' && role !== 'setter') return false;
+    return true;
+  });
+}
+
 // Powody zakończenia wymiany, gdy klikamy ręcznie ("Punkt nasz" / "Punkt rywala").
 export const REASONS_US = [
   ['error', 'Błąd rywala'],

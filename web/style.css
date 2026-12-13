@@ -148,7 +148,8 @@ table.stats .low { opacity: 0.45; }
 .panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; margin-bottom: 8px; min-height: 92px; }
 .panel.hint { display: grid; place-items: center; color: var(--mut); }
 .panel .who { font-weight: 700; margin-bottom: 8px; }
-.grid3, .grid4 { display: grid; gap: 8px; }
+.grid2, .grid3, .grid4 { display: grid; gap: 8px; }
+.grid2 { grid-template-columns: repeat(2, 1fr); }
 .grid3 { grid-template-columns: repeat(3, 1fr); }
 .grid4 { grid-template-columns: repeat(4, 1fr); }
 .act { border: 1px solid var(--line); background: var(--bg); border-radius: 12px; padding: 14px 6px; font-weight: 700; min-height: 52px; }

@@ -7,6 +7,7 @@ Aplikacja webowa (PWA) hostowana na GitHub Pages, dane w Supabase. Całość mie
 
 - **Wpisywanie meczu** (zakładka „Wpisuj”, po zalogowaniu): sześciu zawodników z boiska jako duże przyciski, potem akcja i ocena.
   Zagrywka, przyjęcie, wystawa i obrona oceniane są 0–3, atak i blok mają wyniki słowne (punkt / obroniony / zablokowany / błąd).
+- **Akcje dopasowane do zawodnika:** przycisk **Blok** pojawia się tylko u zawodników w pierwszej linii (pozycje 2, 3, 4), a **Wystawa** tylko u tych, którzy w tym meczu grają jako rozgrywający (także w drugiej linii). Decyduje rola zagrana w meczu, więc osoba z rolą dodatkową „rozgrywający” dostaje Wystawę dopiero po przełączeniu jej przyciskiem **Rola**.
 - **Wymiana nie musi kończyć się punktem.** Obroniony atak, dotknięcie bloku, dobre przyjęcie itd. nie zamykają wymiany.
   Wymianę zamykają akcje jednoznaczne (as, błąd, punktowy atak, blok) albo przyciski „Punkt nasz” / „Punkt rywala”.
 - **Automatyczna rotacja** po odzyskaniu zagrywki, zmiany zawodników, koniec seta (25 / w decydującym 15, przewaga 2).
