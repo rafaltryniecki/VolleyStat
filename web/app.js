@@ -142,32 +142,37 @@ const PRESSURE_METRICS = [
 ];
 
 function pressureTable() {
-  const rows = ui.stats.filter((r) => r.scope === 'pressure');
-  if (!rows.length) return '<p class="empty">Brak danych.</p>';
+  const rows = ui.stats.filter((r) => r.scope === 'situation');
+  if (!rows.length) {
+    return '<p class="empty">Brak danych. Jeśli wpisałeś już mecze, uruchom w Supabase <code>db/005_pressure_relaxed.sql</code>.</p>';
+  }
   const byPlayer = new Map();
   for (const r of rows) {
     if (!byPlayer.has(r.player_id)) byPlayer.set(r.player_id, { name: r.player_name });
-    byPlayer.get(r.player_id)[r.pressure ? 't' : 'f'] = r;
+    byPlayer.get(r.player_id)[r.situation] = r;
   }
   const players = [...byPlayer.values()].sort((a, b) => a.name.localeCompare(b.name, 'pl'));
   const head1 = PRESSURE_METRICS.map(([l]) => `<th colspan="3">${l}</th>`).join('');
-  const head2 = PRESSURE_METRICS.map(() => '<th class="sub">luz</th><th class="sub">presja</th><th class="sub">Δ</th>').join('');
+  const head2 = PRESSURE_METRICS.map(() => '<th class="sub">rozluźn.</th><th class="sub">presja</th><th class="sub">Δ</th>').join('');
   const body = players
     .map((p) => {
       const cells = PRESSURE_METRICS.map(([, key, nKey, suf]) => {
-        const a = p.f?.[key];
-        const b = p.t?.[key];
-        const n = p.t?.[nKey] ?? 0;
+        const a = p.relaxed?.[key];
+        const b = p.pressure?.[key];
+        const na = p.relaxed?.[nKey] ?? 0;
+        const nb = p.pressure?.[nKey] ?? 0;
         const delta = a != null && b != null ? Number(b) - Number(a) : null;
         const cls = delta == null ? '' : delta > 0 ? 'good' : delta < 0 ? 'bad' : '';
-        const low = n < 5 ? ' low' : '';
-        return `<td>${num(a, suf)}</td><td class="${low.trim()}">${num(b, suf)} <small>n=${n}</small></td><td class="${cls}${low}">${delta == null ? '–' : (delta > 0 ? '+' : '') + num(delta, suf)}</td>`;
+        const lowA = na < 5 ? 'low' : '';
+        const lowB = nb < 5 ? 'low' : '';
+        const lowD = na < 5 || nb < 5 ? ' low' : '';
+        return `<td class="${lowA}">${num(a, suf)} <small>n=${na}</small></td><td class="${lowB}">${num(b, suf)} <small>n=${nb}</small></td><td class="${cls}${lowD}">${delta == null ? '–' : (delta > 0 ? '+' : '') + num(delta, suf)}</td>`;
       }).join('');
       return `<tr><th class="stick">${esc(p.name)}</th>${cells}</tr>`;
     })
     .join('');
   return `<div class="tablewrap"><table class="stats"><thead><tr><th rowspan="2" class="stick">Zawodnik</th>${head1}</tr><tr>${head2}</tr></thead><tbody>${body}</tbody></table></div>
-  <p class="note"><b>Presja</b>: oba zespoły mają co najmniej 20 punktów (w secie decydującym 10) i różnica wynosi najwyżej 2. „luz” to wszystkie pozostałe momenty. Przy małym <i>n</i> (poniżej 5) wynik jest tylko orientacyjny, dlatego jest wyszarzony.</p>`;
+  <p class="note"><b>Presja</b>: przeciwnik ma co najmniej 3 punkty więcej niż my. <b>Rozluźnienie</b>: my mamy co najmniej 3 punkty więcej niż przeciwnik. Wynik różniący się o 0–2 punkty (w obie strony) nie wchodzi do żadnej z tych kolumn, ale liczy się w zakładce Sezon. Δ = presja − rozluźnienie. Przy małym <i>n</i> (poniżej 5) wynik jest tylko orientacyjny, dlatego jest wyszarzony.</p>`;
 }
 
 function roleStatsTable() {
@@ -361,11 +366,11 @@ function actionPanel() {
 
 function courtView() {
   const L = ui.live;
-  const pressure = G.isPressure(L.setNo, L.bestOf, L.scoreUs, L.scoreThem);
+  const sit = G.situation(L.scoreUs, L.scoreThem);
   const libFront = G.liberoInFront(L, isLibero);
   return `<div class="score">
       <div class="side ${L.weServe ? 'srv' : ''}"><small>MY${L.weServe ? ' · zagrywka' : ''}</small><b>${L.scoreUs}</b></div>
-      <div class="mid"><span>Set ${L.setNo}</span><small>sety ${L.setsUs}:${L.setsThem}</small>${pressure ? '<em class="chip">presja</em>' : ''}</div>
+      <div class="mid"><span>Set ${L.setNo}</span><small>sety ${L.setsUs}:${L.setsThem}</small>${sit === 'pressure' ? '<em class="chip">presja</em>' : sit === 'relaxed' ? '<em class="chip relaxed">rozluźnienie</em>' : ''}</div>
       <div class="side ${L.weServe ? '' : 'srv'}"><small>RYWAL${L.weServe ? '' : ' · zagrywka'}</small><b>${L.scoreThem}</b></div>
     </div>
     ${libFront ? '<div class="banner bad">Libero stoi w pierwszej linii. Zrób zmianę.</div>' : ''}

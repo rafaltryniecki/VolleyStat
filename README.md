@@ -22,7 +22,7 @@ Aplikacja webowa (PWA) hostowana na GitHub Pages, dane w Supabase. Całość mie
 - **Kontekst każdej akcji:** wynik przed wymianą, numer seta, pozycja na boisku, kto zagrywał. Dzięki temu statystyki da się liczyć „pod presją”.
 - **Cofnij** działa także na wymianę, która już trafiła do bazy.
 - **Praca bez zasięgu:** wymiany czekają w telefonie i wysyłają się same, gdy wróci internet (plakietka „✓ zapisane” / „⏳ do wysłania” w nagłówku).
-- **Statystyki dla wszystkich z linkiem** (bez logowania): sezon, presja (luz vs presja z różnicą), per mecz.
+- **Statystyki dla wszystkich z linkiem** (bez logowania): sezon, presja (rozluźnienie vs presja z różnicą), role, per mecz.
 
 ## Uruchomienie krok po kroku
 
@@ -34,6 +34,7 @@ W *SQL Editor* uruchom po kolei:
 2. `db/002_app_functions.sql`: funkcje używane przez aplikację (zapis wymiany, sprawdzanie uprawnień),
 3. `db/003_grants.sql`: uprawnienia dla ról API. Nowe projekty Supabase nie nadają ich same, a bez nich API zwraca `permission denied for table ...`.
 4. `db/004_multi_roles.sql`: wiele ról na zawodnika, rola zagrana w wymianie i widok `role_stats`. Nie kasuje danych, można uruchomić na bazie z zapisanymi meczami (starsze wymiany liczą się jako rola główna). **Uruchom ją przed wdrożeniem nowej wersji aplikacji**; bez niej aplikacja działa, ale nie zapisuje ról.
+5. `db/005_pressure_relaxed.sql`: nowa definicja presji i rozluźnienia oraz przebudowa widoków `stat_counts` i `player_stats` (zamiast „presja tak/nie” mają teraz trzy sytuacje). Nie kasuje danych. **Uruchom ją razem z wdrożeniem nowej wersji aplikacji**: stara wersja aplikacji z nową bazą (i odwrotnie) pokaże pustą tabelę Presja do czasu, aż obie strony będą w tej samej wersji.
 
 Potem w *Authentication → Users* utwórz konta (e-mail + hasło) dla osób, które mają wpisywać dane, i dopisz ich UID do tabeli `scouts`:
 
@@ -78,11 +79,16 @@ Otwórz link w przeglądarce i wybierz *Dodaj do ekranu głównego* (iPhone: Saf
 
 Atak: punkt, obroniony (gramy dalej), zablokowany, błąd. Blok: punkt, dotknięcie, błąd.
 
-## Definicja „presji”
+## Definicja „presji” i „rozluźnienia”
 
-Oba zespoły mają co najmniej 20 punktów (w secie decydującym 10), a różnica wynosi najwyżej 2.
-Zdefiniowana jest w SQL (`is_pressure()` w `db/schema.sql`) i powtórzona w `web/game.js` (żółty znacznik „presja” na ekranie wpisywania).
-Zmiana definicji w SQL przelicza wszystkie dotychczasowe statystyki wstecz, bo w bazie zapisujemy surowy kontekst, a nie gotową etykietę.
+Liczy się wynik w chwili przed wymianą (bez względu na set i liczbę punktów):
+
+- **presja**: przeciwnik ma co najmniej 3 punkty więcej niż my,
+- **rozluźnienie**: my mamy co najmniej 3 punkty więcej niż przeciwnik,
+- **neutralnie**: pozostałe momenty (różnica do 2 punktów w obie strony). Te akcje liczą się w statystykach sezonu i meczu, ale nie wchodzą do tabeli Presja.
+
+Definicja jest w SQL (`score_situation()` w `db/005_pressure_relaxed.sql`) i powtórzona w `web/game.js` (`situation()`, znaczniki „presja” i „rozluźnienie” na ekranie wpisywania).
+Zmiana progu w SQL przelicza wszystkie dotychczasowe statystyki wstecz, bo w bazie zapisujemy surowy wynik każdej wymiany, a nie gotową etykietę. Jeśli zmienisz próg, zmień też `PRESSURE_GAP` w `web/game.js`.
 
 ## Struktura
 
@@ -91,6 +97,7 @@ db/schema.sql               tabele, RLS, widoki statystyk
 db/002_app_functions.sql    save_rally(), am_scout()
 db/003_grants.sql           uprawnienia ról anon / authenticated
 db/004_multi_roles.sql      wiele ról na zawodnika, role zagrane w wymianach, role_stats
+db/005_pressure_relaxed.sql definicja presji / rozluźnienia, widoki statystyk
 web/                        aplikacja (czysty JS, bez budowania)
   game.js                   logika meczu (rotacja, libero, koniec seta), testowana w Node
   api.js                    Supabase + kolejka offline
