@@ -135,13 +135,31 @@ test('autoEnd: jednoznaczne zakończenia vs gra toczy się dalej', () => {
   assert.equal(G.autoEnd('dig', 2), null);
 });
 
-test('isPressure zgadza się z definicją w SQL', () => {
-  assert.equal(G.isPressure(1, 5, 20, 20), true);
-  assert.equal(G.isPressure(1, 5, 22, 20), true);
-  assert.equal(G.isPressure(1, 5, 23, 20), false);
-  assert.equal(G.isPressure(1, 5, 19, 20), false);
-  assert.equal(G.isPressure(5, 5, 10, 11), true);
-  assert.equal(G.isPressure(3, 3, 10, 10), true);
+test('sytuacja wynikowa: presja = rywal +3, rozluźnienie = my +3, reszta neutralnie', () => {
+  // różnica dokładnie 3 w obie strony
+  assert.equal(G.situation(0, 3), 'pressure');
+  assert.equal(G.situation(10, 13), 'pressure');
+  assert.equal(G.situation(3, 0), 'relaxed');
+  assert.equal(G.situation(13, 10), 'relaxed');
+  // różnica 2 i mniej: neutralnie
+  assert.equal(G.situation(0, 2), 'neutral');
+  assert.equal(G.situation(2, 0), 'neutral');
+  assert.equal(G.situation(20, 20), 'neutral');
+  assert.equal(G.situation(24, 22), 'neutral');
+  // większa różnica dalej liczy się
+  assert.equal(G.situation(5, 12), 'pressure');
+  assert.equal(G.situation(12, 5), 'relaxed');
+});
+
+test('definicja nie zależy od numeru seta ani punktów (isPressure / isRelaxed)', () => {
+  assert.equal(G.isPressure(1, 5, 0, 3), true);
+  assert.equal(G.isPressure(5, 5, 10, 13), true);
+  assert.equal(G.isPressure(3, 3, 22, 25), true);
+  assert.equal(G.isPressure(1, 5, 20, 20), false, 'dawna definicja (wysoki wynik) już nie obowiązuje');
+  assert.equal(G.isPressure(1, 5, 3, 0), false);
+  assert.equal(G.isRelaxed(3, 0), true);
+  assert.equal(G.isRelaxed(0, 3), false);
+  assert.equal(G.isRelaxed(2, 0), false);
 });
 
 test('reconstruct odtwarza stan z wymian w bazie', () => {

@@ -58,11 +58,20 @@ export const REASONS_THEM = [
 export const needSets = (bestOf) => Math.ceil(bestOf / 2);
 export const setTarget = (setNo, bestOf) => (setNo === bestOf ? 15 : 25);
 
-// Ta sama definicja co funkcja is_pressure() w SQL. Jak zmienisz jedną, zmień drugą.
-export function isPressure(setNo, bestOf, us, them) {
-  const t = setTarget(setNo, bestOf);
-  return Math.min(us, them) >= t - 5 && Math.abs(us - them) <= 2;
+// Sytuacja wynikowa (wynik PRZED wymianą), ta sama definicja co score_situation() w SQL
+// (db/005_pressure_relaxed.sql). Jak zmienisz jedną, zmień drugą.
+//   presja       = przeciwnik ma co najmniej 3 punkty więcej niż my,
+//   rozluźnienie = my mamy co najmniej 3 punkty więcej niż przeciwnik,
+//   neutralnie   = reszta (różnica do 2 punktów w obie strony).
+export const PRESSURE_GAP = 3;
+export function situation(us, them) {
+  if (them - us >= PRESSURE_GAP) return 'pressure';
+  if (us - them >= PRESSURE_GAP) return 'relaxed';
+  return 'neutral';
 }
+// setNo i bestOf zostają w sygnaturze dla zgodności; definicja od nich nie zależy.
+export const isPressure = (setNo, bestOf, us, them) => situation(us, them) === 'pressure';
+export const isRelaxed = (us, them) => situation(us, them) === 'relaxed';
 
 export function setWinner(us, them, setNo, bestOf) {
   const t = setTarget(setNo, bestOf);
